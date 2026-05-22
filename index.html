@@ -1,0 +1,1793 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D 贺卡 · 互动探索</title>
+    <link rel="preload" href="./card.glb" as="fetch" crossorigin>
+    <style>
+        * { box-sizing: border-box; }
+        body { margin: 0; overflow: hidden; background: #ffe4e1; font-family: "PingFang SC", "Microsoft YaHei", sans-serif; }
+        canvas { display: block; }
+
+        #loading {
+            position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+            background: #ffe4e1; color: #ff69b4; font-weight: bold; font-size: 20px; z-index: 100;
+        }
+        #loading.hide { display: none; }
+
+        #guide-panel {
+            position: fixed; left: 16px; bottom: 16px; max-width: 360px;
+            padding: 14px 16px; background: rgba(255,255,255,.94);
+            border-radius: 12px; box-shadow: 0 6px 24px rgba(0,0,0,.12);
+            z-index: 20; pointer-events: none;
+        }
+        #guide-panel .step-tag {
+            display: inline-block; padding: 2px 8px; border-radius: 999px;
+            background: #ff69b4; color: #fff; font-size: 12px; margin-bottom: 8px;
+        }
+        #guide-panel h2 { margin: 0 0 4px; font-size: 17px; color: #333; }
+        #guide-panel .pulse-hint {
+            margin: 0; color: #ff69b4; font-weight: 600; font-size: 14px; line-height: 1.5;
+            animation: pulse 1.2s ease-in-out infinite;
+        }
+        @keyframes pulse { 50% { opacity: .45; } }
+
+        #hotspot-label {
+            position: fixed; transform: translate(-50%, -120%);
+            padding: 6px 12px; background: rgba(255,105,180,.92); color: #fff;
+            border-radius: 8px; font-size: 13px; font-weight: 600;
+            pointer-events: none; z-index: 15; display: none; white-space: nowrap;
+        }
+
+        #modal-overlay {
+            position: fixed; inset: 0; background: rgba(0,0,0,.55);
+            display: none; align-items: center; justify-content: center;
+            z-index: 50; padding: 16px;
+        }
+        #modal-overlay.show { display: flex; }
+        .modal {
+            width: min(480px, 100%); max-height: 90vh; overflow-y: auto;
+            background: #fff; border-radius: 16px; padding: 20px;
+            box-shadow: 0 12px 40px rgba(0,0,0,.2);
+        }
+        .modal.quiz-modal {
+            width: min(400px, 92vw);
+            padding: 0;
+            overflow: hidden;
+        }
+        .modal h3 { margin: 0 0 12px; color: #333; font-size: 18px; }
+        .modal p { margin: 0 0 12px; color: #666; line-height: 1.5; font-size: 14px; }
+        .quiz-photo-wrap {
+            background: linear-gradient(180deg, #fff5f7 0%, #fff 100%);
+            padding: 16px 16px 12px;
+            text-align: center;
+        }
+        .quiz-photo-wrap img.quest-img {
+            width: 100%;
+            max-height: min(52vh, 420px);
+            object-fit: contain;
+            border-radius: 12px;
+            box-shadow: 0 4px 16px rgba(0,0,0,.1);
+            border: 2px solid rgba(255,105,180,.25);
+        }
+        .quiz-modal .quiz-body { padding: 0 20px 20px; }
+        .quiz-modal .quiz-question {
+            margin: 0 0 14px;
+            font-size: 17px;
+            line-height: 1.45;
+            color: #333;
+            text-align: center;
+        }
+        .answer-box {
+            background: #fafafa;
+            border: 2px solid #ffe4ec;
+            border-radius: 12px;
+            padding: 14px 16px;
+            margin-bottom: 14px;
+            transition: border-color .2s, box-shadow .2s;
+        }
+        .answer-box:focus-within {
+            border-color: #ff69b4;
+            box-shadow: 0 0 0 3px rgba(255,105,180,.15);
+        }
+        .answer-box label {
+            display: block;
+            font-size: 13px;
+            color: #888;
+            margin-bottom: 8px;
+        }
+        .answer-box input {
+            width: 100%;
+            padding: 0;
+            border: none;
+            background: transparent;
+            font-size: 22px;
+            font-weight: 600;
+            color: #333;
+            text-align: center;
+            outline: none;
+        }
+        .answer-box input::placeholder {
+            color: #ccc;
+            font-weight: 400;
+            font-size: 16px;
+        }
+        .answer-box input[type="number"] {
+            letter-spacing: 0.15em;
+        }
+        .modal input[type="password"] {
+            width: 100%; padding: 12px 14px; border: 2px solid #ffe4ec;
+            border-radius: 12px; font-size: 18px; text-align: center;
+            margin-bottom: 12px; outline: none;
+        }
+        .modal input[type="password"]:focus {
+            border-color: #ff69b4;
+            box-shadow: 0 0 0 3px rgba(255,105,180,.15);
+        }
+        .modal img.quest-img.selected { border-color: #ff69b4; }
+        .modal .btn-row { display: flex; gap: 10px; flex-wrap: wrap; }
+        .modal button {
+            flex: 1; min-width: 100px; padding: 12px 14px; border: none;
+            border-radius: 10px; font-size: 15px; font-weight: 600; cursor: pointer;
+        }
+        .modal .btn-primary { background: #ff69b4; color: #fff; }
+        .modal .btn-primary:hover { background: #ff4da6; }
+        .modal .btn-ghost { background: #f5f5f5; color: #666; }
+        .modal .msg {
+            margin-top: 4px; font-size: 13px; min-height: 20px;
+            text-align: center;
+        }
+        .modal .msg.err { color: #e74c3c; }
+        .modal .msg.ok { color: #27ae60; }
+
+        #desktop-overlay {
+            position: fixed; inset: 0; z-index: 55;
+            display: none; flex-direction: column;
+            background: #1a1a2e;
+            font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+            user-select: none;
+        }
+        #desktop-overlay.show { display: flex; }
+        .desktop-wallpaper {
+            flex: 1; position: relative; overflow: hidden;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 40%, #f093fb 100%);
+        }
+        .desktop-icon {
+            position: absolute; top: 24px; left: 24px;
+            width: 72px; text-align: center; cursor: pointer;
+            padding: 8px 4px; border-radius: 8px;
+            transition: background .15s;
+        }
+        .desktop-icon:hover { background: rgba(255,255,255,.15); }
+        .desktop-icon .ico {
+            font-size: 42px; line-height: 1; filter: drop-shadow(0 2px 4px rgba(0,0,0,.3));
+        }
+        .desktop-icon span {
+            display: block; margin-top: 6px; font-size: 12px; color: #fff;
+            text-shadow: 0 1px 3px rgba(0,0,0,.6);
+        }
+        .player-window {
+            position: absolute; left: 50%; top: 50%;
+            transform: translate(-50%, -50%);
+            width: min(340px, 92vw);
+            background: rgba(255,255,255,.97);
+            border-radius: 10px;
+            box-shadow: 0 12px 40px rgba(0,0,0,.35);
+            overflow: hidden;
+            display: none;
+        }
+        .player-window.open { display: block; animation: win-in .25s ease-out; }
+        @keyframes win-in {
+            from { opacity: 0; transform: translate(-50%, -48%) scale(.94); }
+            to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+        }
+        .win-titlebar {
+            display: flex; align-items: center; justify-content: space-between;
+            padding: 8px 12px; background: linear-gradient(90deg, #ff69b4, #ff8ec8);
+            color: #fff; font-size: 13px; font-weight: 600;
+        }
+        .win-btns { display: flex; gap: 6px; }
+        .win-btns button {
+            width: 12px; height: 12px; border: none; border-radius: 50%;
+            padding: 0; cursor: pointer;
+        }
+        .win-btns .close { background: #ff5f57; }
+        .win-btns .min { background: #febc2e; }
+        .player-body { padding: 20px 18px 18px; text-align: center; }
+        .player-cover {
+            width: 120px; height: 120px; margin: 0 auto 14px;
+            border-radius: 12px;
+            background: linear-gradient(145deg, #ffe4ec, #fff);
+            display: flex; align-items: center; justify-content: center;
+            font-size: 48px; box-shadow: inset 0 0 0 2px rgba(255,105,180,.2);
+        }
+        .desktop-prompt-banner {
+            position: absolute; top: 20px; left: 50%; transform: translateX(-50%);
+            max-width: min(420px, 90vw); padding: 10px 18px;
+            background: rgba(255,255,255,.92); border-radius: 10px;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15);
+            font-size: 15px; font-weight: 600; color: #ff69b4;
+            text-align: center; z-index: 2;
+        }
+        .player-title { font-size: 18px; font-weight: 700; color: #333; margin: 0 0 4px; }
+        .player-artist { font-size: 13px; color: #888; margin: 0 0 12px; }
+        .desk-search-row {
+            display: flex; gap: 8px; margin-bottom: 14px;
+        }
+        #desk-search {
+            flex: 1; padding: 10px 12px; border: 2px solid #ffe4ec;
+            border-radius: 8px; font-size: 15px; outline: none;
+        }
+        #desk-search:focus { border-color: #ff69b4; }
+        #desk-search:disabled { background: #f5f5f5; color: #999; }
+        .player-controls { display: flex; align-items: center; justify-content: center; gap: 16px; }
+        #desk-play {
+            width: 56px; height: 56px; border: none; border-radius: 50%;
+            background: #ff69b4; color: #fff; font-size: 22px; cursor: pointer;
+            box-shadow: 0 4px 16px rgba(255,105,180,.4);
+            line-height: 56px; padding: 0;
+        }
+        #desk-play:hover { background: #ff4da6; }
+        #desk-play.playing { background: #e91e8c; }
+        .player-status {
+            margin-top: 12px; font-size: 12px; color: #999; min-height: 18px;
+        }
+        .player-status.ok { color: #27ae60; }
+        .player-status.err { color: #e74c3c; }
+        .desktop-taskbar {
+            height: 40px; background: rgba(20,20,40,.85);
+            display: flex; align-items: center; padding: 0 12px; gap: 10px;
+            border-top: 1px solid rgba(255,255,255,.08);
+        }
+        .taskbar-start {
+            padding: 4px 10px; border-radius: 4px; font-size: 12px; color: #fff;
+            background: rgba(255,255,255,.1);
+        }
+        .taskbar-clock {
+            margin-left: auto; font-size: 12px; color: rgba(255,255,255,.7);
+        }
+
+        #start-screen {
+            position: fixed; inset: 0; z-index: 60;
+            background: rgba(255,228,225,.96);
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            text-align: center; padding: 24px;
+        }
+        #start-screen.hide { display: none; }
+        #start-screen h1 { color: #ff69b4; margin: 0 0 12px; }
+        #start-screen p { color: #666; max-width: 400px; line-height: 1.6; margin: 0 0 24px; }
+        #start-screen button {
+            padding: 12px 32px; border: none; border-radius: 999px;
+            background: #ff69b4; color: #fff; font-size: 16px; font-weight: 600; cursor: pointer;
+        }
+
+        #edit-panel { display: none; position: fixed; top: 12px; right: 12px; width: 280px;
+            max-height: 90vh; overflow-y: auto; padding: 12px 14px;
+            background: rgba(255,255,255,.92); border-radius: 10px;
+            box-shadow: 0 4px 20px rgba(0,0,0,.15); font-size: 13px; z-index: 10; }
+        #edit-panel.visible { display: block; }
+
+        #calibrate-panel {
+            display: none;
+            position: fixed; top: 12px; right: 12px; width: 300px;
+            max-height: 88vh; overflow-y: auto;
+            padding: 14px; background: rgba(255,255,255,.96);
+            border-radius: 12px; box-shadow: 0 6px 24px rgba(0,0,0,.15);
+            z-index: 25; font-size: 13px;
+        }
+        #calibrate-panel.show { display: block; }
+        #calibrate-panel h3 { margin: 0 0 8px; color: #27ae60; font-size: 16px; }
+        #calibrate-panel select, #calibrate-panel button {
+            width: 100%; margin: 6px 0; padding: 8px; border-radius: 8px;
+            border: 1px solid #ddd; font-size: 13px;
+        }
+        #calibrate-panel button.primary {
+            background: #27ae60; color: #fff; border: none; font-weight: 600; cursor: pointer;
+        }
+        #calibrate-panel pre {
+            background: #f6f6f6; padding: 8px; border-radius: 6px;
+            font-size: 11px; overflow-x: auto; white-space: pre-wrap;
+        }
+        #calibrate-panel .rec { color: #666; margin: 4px 0; }
+        #calibrate-panel .rec.done { color: #27ae60; }
+
+        #reward-overlay {
+            position: fixed; inset: 0; z-index: 70;
+            display: none; align-items: center; justify-content: center;
+            padding: 20px 16px;
+            background: linear-gradient(165deg, #fff5f7 0%, #ffe4e1 45%, #ffd6e8 100%);
+        }
+        #reward-overlay.show { display: flex; }
+        .reward-card {
+            width: min(520px, 100%);
+            text-align: center;
+            animation: reward-in .55s ease-out;
+        }
+        @keyframes reward-in {
+            from { opacity: 0; transform: translateY(16px) scale(.96); }
+            to { opacity: 1; transform: none; }
+        }
+        .reward-title {
+            margin: 0 0 14px;
+            font-size: clamp(18px, 4.8vw, 26px);
+            line-height: 1.45;
+            color: #ff69b4;
+            font-weight: 700;
+        }
+        .reward-viewport {
+            position: relative;
+            width: 100%;
+            height: min(52vh, 400px);
+            border-radius: 16px;
+            background: #fff;
+            box-shadow: 0 10px 36px rgba(255,105,180,.22);
+            overflow: hidden;
+            border: 2px solid rgba(255,105,180,.2);
+        }
+        #reward-canvas { width: 100%; height: 100%; display: block; touch-action: none; }
+        .reward-loading {
+            position: absolute; inset: 0;
+            display: flex; align-items: center; justify-content: center;
+            color: #ff69b4; font-weight: 600; font-size: 15px;
+            background: rgba(255,255,255,.85); z-index: 1;
+        }
+        .reward-loading.hide { display: none; }
+        .reward-tip {
+            margin: 10px 0 16px; font-size: 13px; color: #999;
+        }
+        #reward-close {
+            padding: 12px 28px; border: none; border-radius: 999px;
+            background: #ff69b4; color: #fff; font-size: 15px; font-weight: 600;
+            cursor: pointer; box-shadow: 0 4px 16px rgba(255,105,180,.35);
+        }
+        #reward-close:hover { background: #ff4da6; }
+    </style>
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+</head>
+<body>
+    <div id="loading">贺卡加载中 0%...</div>
+    <div id="start-screen">
+        <h1>我们的小屋</h1>
+        <p>跟随镜头探索房间，点击高亮处回答问题，解锁回忆。</p>
+        <button type="button" id="btn-start">开始探索</button>
+    </div>
+    <div id="guide-panel">
+        <span class="step-tag" id="step-tag">步骤 1/6</span>
+        <h2 id="guide-title">准备开始</h2>
+        <div class="pulse-hint" id="guide-pulse"></div>
+    </div>
+    <div id="hotspot-label">点击这里</div>
+    <div id="modal-overlay">
+        <div class="modal" id="modal"></div>
+    </div>
+    <div id="desktop-overlay">
+        <div class="desktop-wallpaper">
+            <p class="desktop-prompt-banner" id="desk-prompt">请播放一首古风音乐</p>
+            <div class="desktop-icon" id="desk-icon-music" title="双击打开">
+                <div class="ico">🎵</div>
+                <span>古风音乐</span>
+            </div>
+            <div class="player-window open" id="player-window">
+                <div class="win-titlebar">
+                    <span>🎧 音乐播放器</span>
+                    <div class="win-btns">
+                        <button type="button" class="min" aria-label="最小化"></button>
+                        <button type="button" class="close" id="desk-win-close" aria-label="关闭"></button>
+                    </div>
+                </div>
+                <div class="player-body">
+                    <div class="player-cover" id="desk-cover">🎵</div>
+                    <p class="player-title" id="desk-track-title">等待搜索…</p>
+                    <p class="player-artist" id="desk-track-artist">在下方输入歌名</p>
+                    <div class="desk-search-row">
+                        <input type="text" id="desk-search" placeholder="输入歌名" autocomplete="off">
+                    </div>
+                    <div class="player-controls">
+                        <button type="button" id="desk-play" title="搜索并播放">▶</button>
+                    </div>
+                    <p class="player-status" id="desk-status">请输入歌名后点击播放</p>
+                    <button type="button" id="desk-skip" style="display:none;margin-top:10px;padding:6px 14px;border:none;border-radius:8px;background:#f0f0f0;color:#666;font-size:12px;cursor:pointer">暂无音频，点此继续</button>
+                </div>
+            </div>
+            <audio id="desk-audio" preload="auto"></audio>
+        </div>
+        <div class="desktop-taskbar">
+            <span class="taskbar-start">我们的小屋</span>
+            <span class="taskbar-clock" id="desk-clock"></span>
+        </div>
+    </div>
+    <div id="calibrate-panel">
+        <h3 id="cal-title">热点位置校准</h3>
+        <p id="cal-desc" style="color:#666;margin:0 0 8px;line-height:1.4"></p>
+        <p style="font-size:12px;color:#888;margin:0 0 8px">
+            <a href="?calibrate=fridge">冰箱贴</a> ·
+            <a href="?calibrate=gaming">电竞桌电脑</a>
+        </p>
+        <label>标记类型
+            <select id="cal-target"></select>
+        </label>
+        <div id="cal-records"></div>
+        <button type="button" class="primary" id="cal-apply">保存并应用到游戏</button>
+        <button type="button" id="cal-copy">复制配置发给我</button>
+        <button type="button" id="cal-focus">对准模型</button>
+        <pre id="cal-output">等待点击…</pre>
+    </div>
+    <div id="reward-overlay">
+        <div class="reward-card">
+            <h2 class="reward-title">恭喜你，成功解锁你的生日礼物🎁！</h2>
+            <div class="reward-viewport">
+                <p class="reward-loading" id="reward-loading">扭蛋机加载中…</p>
+                <canvas id="reward-canvas"></canvas>
+            </div>
+            <p class="reward-tip">拖动旋转 · 滚轮或双指缩放</p>
+            <button type="button" id="reward-close">回到小屋继续逛</button>
+        </div>
+    </div>
+    <div id="edit-panel">
+        <h3 style="margin:0 0 8px;color:#ff69b4">物品位置调节</h3>
+        <p style="color:#666;font-size:12px">地址栏 <code>?edit=1</code> 开启</p>
+        <div id="edit-controls"></div>
+    </div>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+        import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+
+        const ITEM_LAYOUT = {
+            tea: { label: '茶具', match: 'tripo_node_dc1daf02', position: [0, -0.1, 0], rotationY: 0 },
+            puzzle: { label: '拼图装饰画', match: 'tripo_node_f4d4478b', position: [0, -0.1, 0], rotationY: 0 },
+            gaming: { label: '电竞桌', match: 'tripo_node_303e6e4a', position: [0, 0, 0], rotationY: 0 },
+            fridge: { label: '冰箱', match: 'tripo_node_23014165', position: [0, 0, 0], rotationY: 0 },
+            wipes: { label: '湿纸巾', match: 'tripo_node_6e1e270c', position: [0, -0.4, -0.3], rotationY: 0 },
+            desk: { label: '书桌', match: 'tripo_node_6900b7bb', position: [0, 0, 0], rotationY: 0 },
+            tv: { label: '电视柜', match: 'tripo_node_75fff46f', position: [0, 0, 0], rotationY: 0 },
+        };
+
+        const QUEST_STEPS = [
+            {
+                id: 'pc_hu',
+                title: '电竞桌 · 左屏',
+                hint: '请点击左侧电脑（或屏幕上的图片）',
+                nodeKey: 'gaming',
+                anchor: [0.59, 0.804, 0.312],
+                camDist: 1.28,
+                camMode: 'gaming',
+                label: '左电脑',
+                type: 'quiz',
+                clickMesh: true,
+                image: './hu.jpg',
+                question: '请问这张图片的拍摄地点是哪里？',
+                answers: ['察尔汗盐湖', '察尔汗', '盐湖'],
+            },
+            {
+                id: 'photo_day',
+                title: '电视柜 · 相框',
+                hint: '请点击电视柜上的相框',
+                nodeKey: 'puzzle',
+                anchor: [0.5, 0.5, 0.5],
+                fitFullView: true,
+                label: '相框',
+                type: 'quiz',
+                clickMesh: true,
+                image: './zp.png',
+                question: '请问这张照片的拍摄当天，是在一起的第几天？',
+                answers: ['86'],
+                inputMode: 'number',
+            },
+            {
+                id: 'fridge',
+                title: '冰箱贴',
+                hint: '请依次点击冰箱门上左右两枚白色建筑冰箱贴（两枚都选才算完成）',
+                nodeKey: 'fridge',
+                camDist: 1.65,
+                camMode: 'fridge',
+                type: 'fridgePick3d',
+                magnetSpots: [
+                    { id: 'l', label: '左侧冰箱贴', anchor: [0.072, 0.856, 0.378], correct: true },
+                    { id: 'r', label: '右侧冰箱贴', anchor: [0.075, 0.865, 0.55], correct: true },
+                ],
+            },
+            {
+                id: 'pc_password',
+                title: '打开电脑',
+                hint: '请点击左侧或右侧电脑输入密码',
+                nodeKey: 'gaming',
+                anchor: [0.59, 0.804, 0.312],
+                camDist: 1.28,
+                camMode: 'gaming',
+                label: '电脑',
+                type: 'password',
+                clickMesh: true,
+                password: '001129',
+                question: '请输入电脑密码',
+                extraHotspots: [
+                    { anchor: [0.617, 0.867, 0.48], label: '右电脑' },
+                ],
+            },
+            {
+                id: 'pc_music',
+                title: '播放音乐',
+                hint: '电脑已打开，请搜索并播放一首古风音乐',
+                nodeKey: 'gaming',
+                anchor: [0.5, 0.86, 0.58],
+                camDist: 1.28,
+                camMode: 'gaming',
+                label: '电脑',
+                type: 'desktop',
+                clickMesh: true,
+                question: '请播放一首古风音乐',
+                answers: ['牵丝戏'],
+                audio: './qiansixi.mp3',
+                trackTitle: '牵丝戏',
+                trackArtist: '银临 · Aki阿杰',
+            },
+            {
+                id: 'done',
+                title: '探索完成',
+                hint: '所有回忆已解锁，可自由旋转查看房间',
+                type: 'done',
+            },
+        ];
+
+        const urlParams = new URLSearchParams(location.search);
+        const editMode = urlParams.has('edit');
+        const calibrateType = urlParams.get('calibrate');
+        const calibrateMode = calibrateType === 'fridge' || calibrateType === 'gaming';
+
+        const CALIBRATE_CONFIGS = {
+            fridge: {
+                title: '冰箱贴位置校准',
+                desc: '先选类型，再<strong>点击冰箱模型</strong>上对应位置。',
+                nodeKey: 'fridge',
+                storageKey: 'fridgeMagnetAnchors',
+                focusPadding: 1.65,
+                targets: [
+                    { id: 'l', label: '左侧冰箱贴' },
+                    { id: 'r', label: '右侧冰箱贴' },
+                ],
+                required: ['l', 'r'],
+            },
+            gaming: {
+                title: '电竞桌电脑位置校准',
+                desc: '先选左/右电脑，再<strong>点击电竞桌模型</strong>上屏幕中心位置。',
+                nodeKey: 'gaming',
+                storageKey: 'gamingPcAnchors',
+                focusPadding: 1.35,
+                targets: [
+                    { id: 'pc_left', label: '左电脑屏幕' },
+                    { id: 'pc_right', label: '右电脑屏幕' },
+                ],
+                required: ['pc_left', 'pc_right'],
+            },
+        };
+        const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+        const maxPixelRatio = isMobile ? 1.5 : 2;
+
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+        const renderer = new THREE.WebGLRenderer({ antialias: !isMobile, alpha: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, maxPixelRatio));
+        document.body.appendChild(renderer.domElement);
+
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.05;
+
+        scene.add(new THREE.AmbientLight(0xffffff, 0.75));
+        const dirLight = new THREE.DirectionalLight(0xffffff, 1.1);
+        dirLight.position.set(5, 10, 5);
+        scene.add(dirLight);
+        const fillLight = new THREE.DirectionalLight(0xffffff, 0.35);
+        fillLight.position.set(-5, 0, -5);
+        scene.add(fillLight);
+
+        const layoutNodes = new Map();
+        const hotspots = [];
+        const raycaster = new THREE.Raycaster();
+        const pointer = new THREE.Vector2();
+        let card = null;
+        let questStarted = false;
+        const fridgePicked = new Set();
+        const calibrateMarkers = [];
+        const calibrateResults = {};
+        const calibratePanel = document.getElementById('calibrate-panel');
+        const calRecords = document.getElementById('cal-records');
+        const calOutput = document.getElementById('cal-output');
+        let questIndex = 0;
+        let cameraTween = null;
+        let modalOpen = false;
+        const guidePanel = document.getElementById('guide-panel');
+        const stepTag = document.getElementById('step-tag');
+        const guideTitle = document.getElementById('guide-title');
+        const guidePulse = document.getElementById('guide-pulse');
+        const hotspotLabel = document.getElementById('hotspot-label');
+        const modalOverlay = document.getElementById('modal-overlay');
+        const modalEl = document.getElementById('modal');
+        const desktopOverlay = document.getElementById('desktop-overlay');
+        const deskAudio = document.getElementById('desk-audio');
+        const deskPlayBtn = document.getElementById('desk-play');
+        const deskSearch = document.getElementById('desk-search');
+        const deskStatus = document.getElementById('desk-status');
+        const deskPrompt = document.getElementById('desk-prompt');
+        const playerWindow = document.getElementById('player-window');
+        let deskSongUnlocked = false;
+        const loadingDiv = document.getElementById('loading');
+        let desktopOpen = false;
+        let musicStepCompleted = false;
+        const rewardOverlay = document.getElementById('reward-overlay');
+        const rewardCanvas = document.getElementById('reward-canvas');
+        const rewardLoading = document.getElementById('reward-loading');
+        const CANDY_GLB = './candy.glb';
+
+        let rewardScene = null;
+        let rewardCamera = null;
+        let rewardRenderer = null;
+        let rewardControls = null;
+        let rewardModel = null;
+        let rewardLoopActive = false;
+        let rewardViewerReady = false;
+        let candyPreloadPromise = null;
+
+        function initRewardViewer() {
+            if (rewardViewerReady) return;
+            rewardViewerReady = true;
+            rewardScene = new THREE.Scene();
+            rewardScene.background = new THREE.Color(0xfff8fa);
+            const w = rewardCanvas.clientWidth || 400;
+            const h = rewardCanvas.clientHeight || 360;
+            rewardCamera = new THREE.PerspectiveCamera(42, w / h, 0.01, 100);
+            rewardRenderer = new THREE.WebGLRenderer({
+                canvas: rewardCanvas,
+                antialias: !isMobile,
+                alpha: true,
+            });
+            rewardRenderer.setPixelRatio(Math.min(window.devicePixelRatio, maxPixelRatio));
+            rewardRenderer.setSize(w, h, false);
+            rewardControls = new OrbitControls(rewardCamera, rewardCanvas);
+            rewardControls.enableDamping = true;
+            rewardControls.dampingFactor = 0.06;
+            rewardControls.autoRotate = false;
+            rewardControls.enableRotate = true;
+            rewardControls.enablePan = false;
+            rewardControls.minDistance = 0.5;
+            rewardControls.maxDistance = 8;
+            rewardScene.add(new THREE.AmbientLight(0xffffff, 0.85));
+            const key = new THREE.DirectionalLight(0xffffff, 1.15);
+            key.position.set(3, 6, 4);
+            rewardScene.add(key);
+            const rim = new THREE.DirectionalLight(0xffe4ec, 0.45);
+            rim.position.set(-4, 2, -3);
+            rewardScene.add(rim);
+        }
+
+        function fitRewardModel(model) {
+            const box = new THREE.Box3().setFromObject(model);
+            const center = box.getCenter(new THREE.Vector3());
+            const size = box.getSize(new THREE.Vector3());
+            const maxDim = Math.max(size.x, size.y, size.z) || 1;
+            model.position.sub(center);
+            model.rotation.y = -Math.PI / 2;
+            const scale = 1.65 / maxDim;
+            model.scale.setScalar(scale);
+            const dist = maxDim * scale * 2.05;
+            rewardCamera.position.set(0, dist * 0.06, dist);
+            rewardControls.target.set(0, 0, 0);
+            rewardControls.update();
+        }
+
+        function loadCandyModel() {
+            if (candyPreloadPromise) return candyPreloadPromise;
+            candyPreloadPromise = new Promise((resolve, reject) => {
+                const loader = new GLTFLoader();
+                loader.setMeshoptDecoder(MeshoptDecoder);
+                loader.load(
+                    CANDY_GLB,
+                    (gltf) => {
+                        rewardModel = gltf.scene;
+                        resolve(rewardModel);
+                    },
+                    undefined,
+                    reject,
+                );
+            });
+            return candyPreloadPromise;
+        }
+
+        function preloadCandyModel() {
+            loadCandyModel().catch((e) => console.warn('扭蛋机预加载失败', e));
+        }
+
+        function resizeRewardViewer() {
+            if (!rewardRenderer || !rewardCamera) return;
+            const w = rewardCanvas.clientWidth;
+            const h = rewardCanvas.clientHeight;
+            if (!w || !h) return;
+            rewardCamera.aspect = w / h;
+            rewardCamera.updateProjectionMatrix();
+            rewardRenderer.setSize(w, h, false);
+        }
+
+        function rewardAnimate() {
+            if (!rewardLoopActive) return;
+            requestAnimationFrame(rewardAnimate);
+            rewardControls?.update();
+            if (rewardRenderer && rewardScene && rewardCamera) {
+                rewardRenderer.render(rewardScene, rewardCamera);
+            }
+        }
+
+        function openCandyReward() {
+            guidePanel.style.display = 'none';
+            rewardOverlay.classList.add('show');
+            rewardLoading.classList.remove('hide');
+            rewardLoading.textContent = '扭蛋机加载中…';
+            rewardLoopActive = true;
+            initRewardViewer();
+            resizeRewardViewer();
+            rewardAnimate();
+
+            loadCandyModel()
+                .then((model) => {
+                    if (!rewardScene.children.includes(model)) {
+                        fitRewardModel(model);
+                        rewardScene.add(model);
+                    }
+                    rewardLoading.classList.add('hide');
+                    resizeRewardViewer();
+                })
+                .catch((err) => {
+                    console.error(err);
+                    rewardLoading.textContent = '礼物加载失败，请刷新重试';
+                });
+        }
+
+        function closeCandyReward() {
+            rewardOverlay.classList.remove('show');
+            rewardLoopActive = false;
+            guidePanel.style.display = 'block';
+            guideTitle.textContent = '探索完成';
+            guidePulse.textContent = '👆 所有回忆已解锁，可自由旋转查看房间';
+            controls.enabled = true;
+            focusRoomOverview();
+        }
+
+        document.getElementById('reward-close').onclick = closeCandyReward;
+
+        function findItemNode(root, match) {
+            const isMatch = (n) => n === match || n.startsWith(`${match}-`);
+            for (const c of root.children) {
+                if (c.name && isMatch(c.name)) return c;
+            }
+            let f = null;
+            root.traverse((c) => { if (!f && c.name && isMatch(c.name)) f = c; });
+            return f;
+        }
+
+        function captureOriginalLayout(root) {
+            layoutNodes.clear();
+            for (const [key, cfg] of Object.entries(ITEM_LAYOUT)) {
+                const node = findItemNode(root, cfg.match);
+                if (!node) continue;
+                layoutNodes.set(key, node);
+                node.userData._origPosition = node.position.clone();
+                node.userData._origRotation = node.rotation.clone();
+                node.userData._layoutInit = true;
+            }
+        }
+
+        function applyItemLayout(root) {
+            for (const [key, cfg] of Object.entries(ITEM_LAYOUT)) {
+                const node = layoutNodes.get(key);
+                if (!node?.userData._layoutInit) continue;
+                node.position.copy(node.userData._origPosition);
+                node.position.add(new THREE.Vector3(...cfg.position));
+                node.rotation.copy(node.userData._origRotation);
+                node.rotation.y += THREE.MathUtils.degToRad(cfg.rotationY);
+            }
+        }
+
+        function applySceneCenter(root, center) {
+            root.position.copy(center).multiplyScalar(-1);
+        }
+
+        function getAnchorLocal(node, ax, ay, az) {
+            if (!node) return new THREE.Vector3();
+            node.updateWorldMatrix(true, true);
+            const box = new THREE.Box3().setFromObject(node);
+            const world = new THREE.Vector3(
+                THREE.MathUtils.lerp(box.min.x, box.max.x, ax),
+                THREE.MathUtils.lerp(box.min.y, box.max.y, ay),
+                THREE.MathUtils.lerp(box.min.z, box.max.z, az),
+            );
+            return node.worldToLocal(world);
+        }
+
+        function applySavedFridgeAnchors() {
+            try {
+                const raw = localStorage.getItem('fridgeMagnetAnchors');
+                if (!raw) return;
+                const saved = JSON.parse(raw);
+                const fridgeStep = QUEST_STEPS.find((s) => s.id === 'fridge');
+                fridgeStep?.magnetSpots?.forEach((m) => {
+                    if (saved[m.id]) m.anchor = saved[m.id];
+                });
+            } catch (e) { console.warn('读取冰箱贴缓存失败', e); }
+        }
+
+        function applySavedGamingAnchors() {
+            try {
+                const raw = localStorage.getItem('gamingPcAnchors');
+                if (!raw) return;
+                const saved = JSON.parse(raw);
+                const hu = QUEST_STEPS.find((s) => s.id === 'pc_hu');
+                const pwd = QUEST_STEPS.find((s) => s.id === 'pc_password');
+                if (saved.pc_left && hu) hu.anchor = saved.pc_left;
+                if (saved.pc_left && pwd) pwd.anchor = saved.pc_left;
+                if (saved.pc_right && pwd?.extraHotspots?.[0]) {
+                    pwd.extraHotspots[0].anchor = saved.pc_right;
+                }
+            } catch (e) { console.warn('读取电脑热点缓存失败', e); }
+        }
+
+        function worldPointToAnchor(node, worldPoint) {
+            node.updateWorldMatrix(true, true);
+            const box = new THREE.Box3().setFromObject(node);
+            const sx = box.max.x - box.min.x || 1;
+            const sy = box.max.y - box.min.y || 1;
+            const sz = box.max.z - box.min.z || 1;
+            return [
+                +THREE.MathUtils.clamp((worldPoint.x - box.min.x) / sx, 0, 1).toFixed(3),
+                +THREE.MathUtils.clamp((worldPoint.y - box.min.y) / sy, 0, 1).toFixed(3),
+                +THREE.MathUtils.clamp((worldPoint.z - box.min.z) / sz, 0, 1).toFixed(3),
+            ].map(Number);
+        }
+
+        function focusRoomOverview(padding = 1.5, duration = 1600) {
+            if (!card) return;
+            card.updateMatrixWorld(true);
+            const box = new THREE.Box3().setFromObject(card);
+            const center = box.getCenter(new THREE.Vector3());
+            const size = box.getSize(new THREE.Vector3());
+            const maxDim = Math.max(size.x, size.y, size.z) || 2;
+            const fovRad = (camera.fov * Math.PI) / 180;
+            const distV = (size.y * 0.92) / Math.tan(fovRad / 2);
+            const distH = (maxDim * 0.92) / Math.tan(fovRad / 2) / camera.aspect;
+            const dist = Math.max(distV, distH, 2.2) * padding;
+            const offset = new THREE.Vector3(dist * 0.28, dist * 0.52, dist * 0.68);
+            focusCamera(center, offset, duration);
+        }
+
+        function focusCameraFitNode(nodeKey, padding = 1.9) {
+            if (nodeKey === 'gaming') {
+                const cam = getGamingDeskCamera(padding);
+                focusCamera(cam.target, cam.offset);
+                return;
+            }
+            if (nodeKey === 'fridge') {
+                const cam = getFridgeCamera(padding);
+                focusCamera(cam.target, cam.offset);
+                return;
+            }
+            const node = layoutNodes.get(nodeKey);
+            if (!node) return;
+            node.updateWorldMatrix(true, true);
+            const box = new THREE.Box3().setFromObject(node);
+            const center = box.getCenter(new THREE.Vector3());
+            const size = box.getSize(new THREE.Vector3());
+            const maxDim = Math.max(size.x, size.y, size.z);
+            const dist = (maxDim / 2) / Math.tan((camera.fov * Math.PI) / 360) * padding;
+            const side = center.x < 0 ? 1 : -1;
+            focusCamera(center, new THREE.Vector3(side * dist, dist * 0.08, dist * 0.28));
+        }
+
+        function getGamingDeskCamera(padding = 1.25) {
+            const node = layoutNodes.get('gaming');
+            if (!node) return { target: new THREE.Vector3(), offset: new THREE.Vector3(0, 1.2, 2.5) };
+
+            node.updateWorldMatrix(true, true);
+            const box = new THREE.Box3().setFromObject(node);
+            const center = box.getCenter(new THREE.Vector3());
+            const size = box.getSize(new THREE.Vector3());
+
+            // 从房间方向水平正对电竞桌
+            const dir = new THREE.Vector3(-center.x, 0, -center.z);
+            if (dir.lengthSq() < 1e-6) dir.set(0, 0, 1);
+            dir.normalize();
+
+            const fovRad = (camera.fov * Math.PI) / 180;
+            const distH = (size.y * 0.52) / Math.tan(fovRad / 2);
+            const distW = (size.x * 0.52) / Math.tan(fovRad / 2) / camera.aspect;
+            const dist = Math.max(distH, distW, 1.8) * padding;
+
+            const target = center.clone();
+            target.y += size.y * 0.12;
+
+            const offset = dir.multiplyScalar(dist);
+            offset.y = size.y * 0.18;
+
+            return { target, offset };
+        }
+
+        function getFridgeCamera(padding = 1.65) {
+            const node = layoutNodes.get('fridge');
+            if (!node) return { target: new THREE.Vector3(), offset: new THREE.Vector3(-1.5, 1, 2) };
+
+            node.updateWorldMatrix(true, true);
+            const box = new THREE.Box3().setFromObject(node);
+            const center = box.getCenter(new THREE.Vector3());
+            const size = box.getSize(new THREE.Vector3());
+
+            // 严格正对冰箱正面（沿主轴朝向房间，避免斜视角）
+            const dir = new THREE.Vector3();
+            if (Math.abs(center.x) >= Math.abs(center.z)) {
+                dir.set(center.x > 0 ? -1 : 1, 0, 0);
+            } else {
+                dir.set(0, 0, center.z > 0 ? -1 : 1);
+            }
+
+            const fovRad = (camera.fov * Math.PI) / 180;
+            const distH = (size.y * 0.62) / Math.tan(fovRad / 2);
+            const distW = (size.x * 0.62) / Math.tan(fovRad / 2) / camera.aspect;
+            const dist = Math.max(distH, distW, 1.8) * padding;
+
+            const target = center.clone();
+            target.y += size.y * 0.15;
+
+            const offset = dir.multiplyScalar(dist);
+            offset.y = size.y * 0.1;
+
+            return { target, offset };
+        }
+
+        function getCamOffset(nodeKey, focusLocal, dist, mode) {
+            const node = layoutNodes.get(nodeKey);
+            if (!node) return new THREE.Vector3(0, 1, 2);
+
+            if (mode === 'gaming') {
+                return getGamingDeskCamera(dist || 1.0).offset;
+            }
+            if (mode === 'fridge') {
+                return getFridgeCamera(dist || 1.65).offset;
+            }
+            const focus = node.localToWorld(focusLocal.clone());
+            const size = new THREE.Box3().setFromObject(node).getSize(new THREE.Vector3());
+            const d = dist || Math.max(size.x, size.y, size.z) * 1.1;
+
+            if (mode === 'puzzle') {
+                const side = focus.x < 0 ? 1 : -1;
+                return new THREE.Vector3(side * d * 0.95, d * 0.28, d * 0.35);
+            }
+            return new THREE.Vector3(-d * 0.35, d * 0.42, d * 0.95);
+        }
+
+        function resolveQuestAnchors() {
+            card?.updateMatrixWorld(true);
+            QUEST_STEPS.forEach((step) => {
+                const node = layoutNodes.get(step.nodeKey);
+                if (!node) return;
+
+                if (step.anchor) {
+                    const [ax, ay, az] = step.anchor;
+                    step.localOffset = getAnchorLocal(node, ax, ay, az);
+                }
+                if (step.camMode === 'gaming') {
+                    const cam = getGamingDeskCamera(step.camDist || 1.25);
+                    step._gamingCamTarget = cam.target;
+                    step.camOffset = cam.offset;
+                } else if (step.camMode === 'fridge') {
+                    const cam = getFridgeCamera(step.camDist || 1.65);
+                    step._fridgeCamTarget = cam.target;
+                    step.camOffset = cam.offset;
+                } else {
+                    const focus = step.focusAnchor || step.anchor;
+                    if (focus) {
+                        const [fx, fy, fz] = focus;
+                        const focusLocal = getAnchorLocal(node, fx, fy, fz);
+                        step.camOffset = getCamOffset(step.nodeKey, focusLocal, step.camDist, step.camMode);
+                    }
+                }
+                step.extraHotspots?.forEach((ex) => {
+                    const [ax, ay, az] = ex.anchor;
+                    ex.localOffset = getAnchorLocal(node, ax, ay, az);
+                });
+                step.magnetSpots?.forEach((m) => {
+                    const [ax, ay, az] = m.anchor;
+                    m.localOffset = getAnchorLocal(node, ax, ay, az);
+                });
+            });
+        }
+
+        function getWorldPoint(nodeKey, localOffset) {
+            const node = layoutNodes.get(nodeKey);
+            if (!node) return new THREE.Vector3();
+            return node.localToWorld(localOffset.clone());
+        }
+
+        function getNodeMeshes(nodeKey) {
+            const node = layoutNodes.get(nodeKey);
+            const list = [];
+            node?.traverse((c) => { if (c.isMesh) list.push(c); });
+            return list;
+        }
+
+        function createHotspot(step, index, localOffset, label, extra = {}) {
+            const geo = new THREE.SphereGeometry(extra.magnetId ? 0.09 : 0.11, 16, 16);
+            const mat = new THREE.MeshBasicMaterial({
+                color: 0xff69b4,
+                transparent: true,
+                opacity: 0.88,
+                depthTest: false,
+            });
+            const mesh = new THREE.Mesh(geo, mat);
+            mesh.userData.questStepIndex = index;
+            mesh.userData.stepId = step.id;
+            mesh.userData.localOffset = localOffset;
+            mesh.userData.label = label;
+            mesh.renderOrder = 999;
+            scene.add(mesh);
+            hotspots.push({
+                mesh, step, index,
+                localOffset,
+                label,
+                magnetId: extra.magnetId,
+                magnetCorrect: extra.correct,
+            });
+            return mesh;
+        }
+
+        function updateHotspots() {
+            hotspots.forEach(({ mesh, step, index, localOffset }) => {
+                const active = questStarted && index === questIndex && localOffset;
+                mesh.visible = active && !modalOpen;
+                if (active) {
+                    const pos = getWorldPoint(step.nodeKey, localOffset);
+                    mesh.position.copy(pos);
+                    const pulse = 1 + Math.sin(Date.now() * 0.005) * 0.15;
+                    mesh.scale.setScalar(pulse);
+                }
+            });
+        }
+
+        function easeInOutCubic(t) {
+            return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+        }
+
+        function focusCamera(worldTarget, camOffsetFromTarget, duration = 1400) {
+            if (cameraTween) cancelAnimationFrame(cameraTween);
+            const target = worldTarget.clone();
+            const endPos = target.clone().add(camOffsetFromTarget);
+            const startPos = camera.position.clone();
+            const startTarget = controls.target.clone();
+            const startTime = performance.now();
+            controls.enabled = false;
+
+            function tick(now) {
+                const t = Math.min(1, (now - startTime) / duration);
+                const e = easeInOutCubic(t);
+                camera.position.lerpVectors(startPos, endPos, e);
+                controls.target.lerpVectors(startTarget, target, e);
+                if (t < 1) {
+                    cameraTween = requestAnimationFrame(tick);
+                } else {
+                    controls.enabled = !modalOpen;
+                    cameraTween = null;
+                }
+            }
+            requestAnimationFrame(tick);
+        }
+
+        function goToStep(index) {
+            questIndex = index;
+            const step = QUEST_STEPS[index];
+            const total = QUEST_STEPS.length;
+
+            stepTag.textContent = `步骤 ${index + 1}/${total}`;
+            guideTitle.textContent = step.title;
+            guidePulse.textContent = step.type === 'done' ? '' : '👆 ' + (step.hint || '');
+
+            if (step.id === 'fridge') {
+                fridgePicked.clear();
+            }
+
+            if (step.type === 'done') {
+                controls.enabled = true;
+                hotspots.forEach((h) => { h.mesh.visible = false; });
+                openCandyReward();
+                return;
+            }
+
+            if (step.fitFullView && step.nodeKey) {
+                focusCameraFitNode(step.nodeKey, 2.0);
+                return;
+            }
+
+            if (step.camMode === 'gaming' && step._gamingCamTarget) {
+                focusCamera(step._gamingCamTarget, step.camOffset.clone());
+                return;
+            }
+
+            if (step.camMode === 'fridge' && step._fridgeCamTarget) {
+                focusCamera(step._fridgeCamTarget, step.camOffset.clone());
+                updateFridgePickProgress();
+                return;
+            }
+
+            const focusAnchor = step.focusAnchor || step.anchor;
+            if (step.nodeKey && focusAnchor && step.camOffset) {
+                const [fx, fy, fz] = focusAnchor;
+                const node = layoutNodes.get(step.nodeKey);
+                const focusLocal = getAnchorLocal(node, fx, fy, fz);
+                const world = node.localToWorld(focusLocal.clone());
+                focusCamera(world, step.camOffset.clone());
+            } else if (step.nodeKey && step.localOffset && step.camOffset) {
+                const world = getWorldPoint(step.nodeKey, step.localOffset);
+                focusCamera(world, step.camOffset.clone());
+            }
+        }
+
+        function normalizeAnswer(s) {
+            return s.replace(/\s/g, '').toLowerCase();
+        }
+
+        function checkAnswer(input, answers) {
+            const n = normalizeAnswer(input);
+            return answers.some((a) => {
+                const na = normalizeAnswer(a);
+                return n === na || n.includes(na) || na.includes(n);
+            });
+        }
+
+        function closeDesktopModal() {
+            desktopOverlay.classList.remove('show');
+            desktopOpen = false;
+            deskSongUnlocked = false;
+            deskAudio.pause();
+            deskAudio.currentTime = 0;
+            deskPlayBtn.classList.remove('playing');
+            deskPlayBtn.textContent = '▶';
+            deskSearch.disabled = false;
+            deskSearch.value = '';
+            if (!modalOverlay.classList.contains('show')) {
+                modalOpen = false;
+                controls.enabled = questStarted && QUEST_STEPS[questIndex]?.type === 'done';
+            }
+        }
+
+        function closeModal() {
+            modalOverlay.classList.remove('show');
+            modalEl.innerHTML = '';
+            modalEl.className = 'modal';
+            if (!desktopOpen) {
+                modalOpen = false;
+                controls.enabled = questStarted && QUEST_STEPS[questIndex]?.type === 'done';
+            }
+        }
+
+        function updateDeskClock() {
+            const el = document.getElementById('desk-clock');
+            if (!el) return;
+            const d = new Date();
+            el.textContent = `${d.getHours().toString().padStart(2, '0')}:${d.getMinutes().toString().padStart(2, '0')}`;
+        }
+
+        function completeMusicStep() {
+            if (musicStepCompleted) return;
+            musicStepCompleted = true;
+            deskStatus.className = 'player-status ok';
+            deskStatus.textContent = '♪ 播放完成！即将进入下一环节…';
+            setTimeout(() => {
+                closeDesktopModal();
+                advanceQuest();
+                musicStepCompleted = false;
+            }, 1200);
+        }
+
+        function startDeskPlayback(step) {
+            const skipBtn = document.getElementById('desk-skip');
+            deskAudio.play()
+                .then(() => {
+                    skipBtn.style.display = 'none';
+                    deskPlayBtn.classList.add('playing');
+                    deskPlayBtn.textContent = '⏸';
+                    deskSearch.disabled = true;
+                    deskStatus.className = 'player-status ok';
+                    deskStatus.textContent = `正在播放：${step.trackTitle || '牵丝戏'}…`;
+                })
+                .catch(() => {
+                    deskStatus.className = 'player-status err';
+                    deskStatus.textContent = '未找到 qiansixi.mp3，请放入贺卡文件夹';
+                    skipBtn.style.display = 'inline-block';
+                });
+        }
+
+        function unlockDeskTrack(step) {
+            deskSongUnlocked = true;
+            document.getElementById('desk-cover').textContent = '🎭';
+            document.getElementById('desk-track-title').textContent = step.trackTitle || '牵丝戏';
+            document.getElementById('desk-track-artist').textContent = step.trackArtist || '';
+            deskStatus.className = 'player-status ok';
+            deskStatus.textContent = `找到了！点击 ▶ 播放《${step.trackTitle || '牵丝戏'}》`;
+        }
+
+        function tryDeskSearchAndPlay(step) {
+            const skipBtn = document.getElementById('desk-skip');
+            const val = deskSearch.value.trim();
+            if (!val) {
+                deskStatus.className = 'player-status err';
+                deskStatus.textContent = '请先输入歌名';
+                return;
+            }
+            if (!deskSongUnlocked) {
+                if (!checkAnswer(val, step.answers || ['牵丝戏'])) {
+                    deskStatus.className = 'player-status err';
+                    deskStatus.textContent = '没有找到这首歌，再想想是哪首古风歌～';
+                    return;
+                }
+                unlockDeskTrack(step);
+            }
+            if (deskAudio.paused) {
+                startDeskPlayback(step);
+            } else {
+                deskAudio.pause();
+                deskPlayBtn.classList.remove('playing');
+                deskPlayBtn.textContent = '▶';
+                deskStatus.textContent = '已暂停，点击 ▶ 继续播放';
+            }
+        }
+
+        function openDesktopModal(step) {
+            desktopOpen = true;
+            modalOpen = true;
+            controls.enabled = false;
+            musicStepCompleted = false;
+            deskSongUnlocked = false;
+
+            deskPrompt.textContent = step.question || '请播放一首古风音乐';
+            document.getElementById('desk-cover').textContent = '🎵';
+            document.getElementById('desk-track-title').textContent = '等待搜索…';
+            document.getElementById('desk-track-artist').textContent = '在下方输入歌名';
+            deskSearch.value = '';
+            deskSearch.disabled = false;
+            deskStatus.className = 'player-status';
+            deskStatus.textContent = '在搜索框输入歌名，点击 ▶ 搜索并播放';
+            deskPlayBtn.classList.remove('playing');
+            deskPlayBtn.textContent = '▶';
+            deskPlayBtn.title = '搜索并播放';
+            playerWindow.classList.add('open');
+
+            const skipBtn = document.getElementById('desk-skip');
+            skipBtn.style.display = 'none';
+            skipBtn.onclick = () => completeMusicStep();
+
+            deskAudio.src = step.audio || './qiansixi.mp3';
+            deskAudio.load();
+
+            desktopOverlay.classList.add('show');
+            updateDeskClock();
+            deskSearch.focus();
+
+            const onPlayClick = () => tryDeskSearchAndPlay(step);
+            deskPlayBtn.onclick = onPlayClick;
+            deskSearch.onkeydown = (e) => {
+                if (e.key === 'Enter') onPlayClick();
+            };
+            deskAudio.onended = () => completeMusicStep();
+
+            document.getElementById('desk-icon-music').ondblclick = () => {
+                playerWindow.classList.add('open');
+            };
+            document.getElementById('desk-win-close').onclick = () => {
+                playerWindow.classList.remove('open');
+            };
+            document.querySelector('.win-btns .min').onclick = () => {
+                playerWindow.classList.remove('open');
+            };
+        }
+
+        function showModal(html) {
+            modalEl.innerHTML = html;
+            if (!modalEl.className.includes('quiz-modal')) {
+                modalEl.className = 'modal';
+            }
+            modalOverlay.classList.add('show');
+            modalOpen = true;
+            controls.enabled = false;
+        }
+
+        function advanceQuest() {
+            closeModal();
+            closeDesktopModal();
+            if (questIndex < QUEST_STEPS.length - 1) {
+                goToStep(questIndex + 1);
+            }
+        }
+
+        function openQuizModal(step) {
+            const isNumber = step.inputMode === 'number';
+            const placeholder = step.answerPlaceholder || '输入答案';
+            const imgHtml = step.image
+                ? `<div class="quiz-photo-wrap"><img class="quest-img" src="${step.image}" alt="题目照片"></div>`
+                : '';
+            const modalClass = step.image ? 'quiz-modal' : '';
+
+            modalEl.className = `modal ${modalClass}`.trim();
+            showModal(`
+                ${imgHtml}
+                <div class="quiz-body">
+                    <h3 class="quiz-question">${step.question}</h3>
+                    <div class="answer-box">
+                        <label for="ans-input">你的答案</label>
+                        <input
+                            type="${isNumber ? 'number' : 'text'}"
+                            id="ans-input"
+                            placeholder="${placeholder}"
+                            autocomplete="off"
+                            ${isNumber ? 'inputmode="numeric" min="0"' : ''}
+                        >
+                    </div>
+                    <div class="btn-row">
+                        <button class="btn-primary" id="ans-submit">确认</button>
+                        <button class="btn-ghost" id="ans-cancel">取消</button>
+                    </div>
+                    <div class="msg" id="ans-msg"></div>
+                </div>
+            `);
+
+            const input = document.getElementById('ans-input');
+            input?.focus();
+            input?.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') document.getElementById('ans-submit')?.click();
+            });
+
+            document.getElementById('ans-submit').onclick = () => {
+                const val = document.getElementById('ans-input').value.trim();
+                const msg = document.getElementById('ans-msg');
+                if (!val) {
+                    msg.className = 'msg err';
+                    msg.textContent = '请输入答案';
+                    return;
+                }
+                if (checkAnswer(val, step.answers)) {
+                    msg.className = 'msg ok';
+                    msg.textContent = '回答正确！';
+                    setTimeout(advanceQuest, 700);
+                } else {
+                    msg.className = 'msg err';
+                    msg.textContent = '再想想看～';
+                }
+            };
+            document.getElementById('ans-cancel').onclick = closeModal;
+        }
+
+        function showFridgePickOk() {
+            showModal(`
+                <h3>选对了！</h3>
+                <p>左右两枚最有意义的冰箱贴都选好了～</p>
+                <button class="btn-primary" id="fridge-ok" style="width:100%">继续</button>
+            `);
+            document.getElementById('fridge-ok').onclick = advanceQuest;
+        }
+
+        function updateFridgePickProgress() {
+            const step = QUEST_STEPS.find((s) => s.id === 'fridge');
+            const need = step?.magnetSpots?.filter((m) => m.correct).map((m) => m.id) || [];
+            const done = need.filter((id) => fridgePicked.has(id)).length;
+            if (done < need.length) {
+                const left = !fridgePicked.has('l');
+                const right = !fridgePicked.has('r');
+                let tip = `已选 ${done}/${need.length} 枚`;
+                if (left && right) tip += '，请点左侧和右侧冰箱贴';
+                else if (left) tip += '，请点左侧冰箱贴';
+                else if (right) tip += '，请点右侧冰箱贴';
+                guidePulse.textContent = '👆 ' + tip;
+                guidePulse.style.color = '#ff69b4';
+            }
+        }
+
+        function getFridgeMagnetAnchors(step) {
+            return (step.magnetSpots || [])
+                .filter((m) => m.correct)
+                .map((m) => ({
+                    id: m.id,
+                    label: m.label,
+                    pos: getWorldPoint(step.nodeKey, m.localOffset),
+                }));
+        }
+
+        function findNearestFridgeMagnet(step, point, maxDist = 0.42) {
+            let best = null;
+            let bestD = maxDist;
+            getFridgeMagnetAnchors(step).forEach((m) => {
+                const d = m.pos.distanceTo(point);
+                if (d < bestD) {
+                    bestD = d;
+                    best = m;
+                }
+            });
+            return best;
+        }
+
+        function onFridgeMagnetPick(magnetId) {
+            if (!questStarted || modalOpen) return;
+            if (fridgePicked.has(magnetId)) return;
+
+            fridgePicked.add(magnetId);
+
+            const step = QUEST_STEPS.find((s) => s.id === 'fridge');
+            const need = step?.magnetSpots?.filter((m) => m.correct).map((m) => m.id) || [];
+            if (need.every((id) => fridgePicked.has(id))) {
+                showFridgePickOk();
+            } else {
+                updateFridgePickProgress();
+            }
+        }
+
+        function openPasswordModal(step) {
+            showModal(`
+                <h3>${step.question}</h3>
+                <input type="password" id="pwd-input" placeholder="6 位密码" maxlength="6" autocomplete="off">
+                <div class="btn-row">
+                    <button class="btn-primary" id="pwd-submit">解锁</button>
+                </div>
+                <div class="msg" id="pwd-msg"></div>
+            `);
+            document.getElementById('pwd-submit').onclick = () => {
+                const val = document.getElementById('pwd-input').value.trim();
+                const msg = document.getElementById('pwd-msg');
+                if (val === step.password) {
+                    msg.className = 'msg ok';
+                    msg.textContent = '电脑已打开！桌面上会提示：请播放一首古风音乐';
+                    setTimeout(() => {
+                        closeModal();
+                        advanceQuest();
+                        const musicStep = QUEST_STEPS[questIndex];
+                        if (musicStep?.type === 'desktop') {
+                            setTimeout(() => openDesktopModal(musicStep), 400);
+                        }
+                    }, 800);
+                } else {
+                    msg.className = 'msg err';
+                    msg.textContent = '密码不对，再试试';
+                }
+            };
+        }
+
+        function onHotspotClick(step) {
+            if (!questStarted || modalOpen) return;
+            const cur = QUEST_STEPS[questIndex];
+            if (cur.id !== step.id && !(cur.id === 'pc_password' && step.id === 'pc_password')) return;
+
+            if (step.type === 'quiz') openQuizModal(step);
+            else if (step.type === 'password') openPasswordModal(step);
+            else if (step.type === 'desktop') openDesktopModal(step);
+        }
+
+        function getCalibrateConfig() {
+            return CALIBRATE_CONFIGS[calibrateType] || CALIBRATE_CONFIGS.fridge;
+        }
+
+        function updateCalibrateUI() {
+            const cfg = getCalibrateConfig();
+            const targetMap = Object.fromEntries(cfg.targets.map((t) => [t.id, t.label]));
+            calRecords.innerHTML = cfg.targets.map(({ id }) => {
+                const a = calibrateResults[id];
+                const cls = a ? 'rec done' : 'rec';
+                const txt = a ? `[${a.join(', ')}]` : '未标记';
+                return `<div class="${cls}">${targetMap[id]}: ${txt}</div>`;
+            }).join('');
+            calOutput.textContent = JSON.stringify(calibrateResults, null, 2);
+        }
+
+        function fillCalibrateTargetSelect() {
+            const sel = document.getElementById('cal-target');
+            const cfg = getCalibrateConfig();
+            sel.innerHTML = cfg.targets.map((t) =>
+                `<option value="${t.id}">${t.label}</option>`).join('');
+        }
+
+        function addCalibrateMarker(worldPoint, id) {
+            for (let i = calibrateMarkers.length - 1; i >= 0; i--) {
+                if (calibrateMarkers[i].userData.calId === id) {
+                    scene.remove(calibrateMarkers[i]);
+                    calibrateMarkers[i].geometry.dispose();
+                    calibrateMarkers[i].material.dispose();
+                    calibrateMarkers.splice(i, 1);
+                }
+            }
+            const geo = new THREE.SphereGeometry(0.07, 12, 12);
+            const mat = new THREE.MeshBasicMaterial({
+                color: 0x27ae60,
+                depthTest: false,
+            });
+            const m = new THREE.Mesh(geo, mat);
+            m.userData.calId = id;
+            m.position.copy(worldPoint);
+            m.renderOrder = 1000;
+            scene.add(m);
+            calibrateMarkers.push(m);
+        }
+
+        function handleCalibrateClick(e) {
+            const cfg = getCalibrateConfig();
+            pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+            pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+            raycaster.setFromCamera(pointer, camera);
+            const hits = raycaster.intersectObjects(getNodeMeshes(cfg.nodeKey), true);
+            if (!hits.length) return;
+
+            const node = layoutNodes.get(cfg.nodeKey);
+            const id = document.getElementById('cal-target').value;
+            const anchor = worldPointToAnchor(node, hits[0].point);
+            calibrateResults[id] = anchor;
+            addCalibrateMarker(hits[0].point.clone(), id);
+            updateCalibrateUI();
+            console.log(`[校准 ${calibrateType}] ${id}:`, anchor);
+        }
+
+        function copyCalibrateConfig() {
+            const cfg = getCalibrateConfig();
+            let text = '';
+            if (calibrateType === 'gaming') {
+                const L = calibrateResults.pc_left || [0.28, 0.86, 0.58];
+                const R = calibrateResults.pc_right || [0.72, 0.86, 0.58];
+                text = `// 左电脑 (pc_hu / 密码)\nanchor: [${L.join(', ')}],\n\n// 右电脑 (密码 extraHotspots)\n{ anchor: [${R.join(', ')}], label: '右电脑' }`;
+            } else {
+                const fridgeStep = QUEST_STEPS.find((s) => s.id === 'fridge');
+                const lines = fridgeStep.magnetSpots.map((m) => {
+                    const a = calibrateResults[m.id] || m.anchor;
+                    return `    { id: '${m.id}', label: '${m.label}', anchor: [${a.join(', ')}], correct: ${m.correct} },`;
+                });
+                text = 'magnetSpots: [\n' + lines.join('\n') + '\n]';
+            }
+            navigator.clipboard.writeText(text);
+            calOutput.textContent = text;
+            alert('已复制到剪贴板，可发给我');
+        }
+
+        function applyCalibrateSave() {
+            const cfg = getCalibrateConfig();
+            const missing = cfg.required.filter((id) => !calibrateResults[id]);
+            if (missing.length) {
+                alert('请先标记完所有项目');
+                return;
+            }
+            localStorage.setItem(cfg.storageKey, JSON.stringify(calibrateResults));
+            if (calibrateType === 'gaming') {
+                applySavedGamingAnchors();
+            } else {
+                const fridgeStep = QUEST_STEPS.find((s) => s.id === 'fridge');
+                fridgeStep?.magnetSpots?.forEach((m) => {
+                    if (calibrateResults[m.id]) m.anchor = calibrateResults[m.id];
+                });
+            }
+            resolveQuestAnchors();
+            alert(`已保存！刷新正常页面（去掉 ?calibrate=${calibrateType}）后生效。`);
+        }
+
+        function initCalibrateMode() {
+            const cfg = getCalibrateConfig();
+            document.getElementById('start-screen').classList.add('hide');
+            guidePanel.style.display = 'none';
+            calibratePanel.classList.add('show');
+            document.getElementById('cal-title').textContent = cfg.title;
+            document.getElementById('cal-desc').innerHTML = cfg.desc;
+            controls.enabled = true;
+
+            try {
+                const saved = localStorage.getItem(cfg.storageKey);
+                if (saved) Object.assign(calibrateResults, JSON.parse(saved));
+            } catch (e) { /* ignore */ }
+
+            fillCalibrateTargetSelect();
+            updateCalibrateUI();
+
+            document.getElementById('cal-focus').onclick = () =>
+                focusCameraFitNode(cfg.nodeKey, cfg.focusPadding);
+            document.getElementById('cal-apply').onclick = applyCalibrateSave;
+            document.getElementById('cal-copy').onclick = copyCalibrateConfig;
+
+            renderer.domElement.addEventListener('click', handleCalibrateClick);
+            setTimeout(() => focusCameraFitNode(cfg.nodeKey, cfg.focusPadding), 300);
+        }
+
+        function handleSceneClick(e) {
+            if (calibrateMode) return;
+            if (!questStarted || modalOpen) return;
+            pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+            pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+            raycaster.setFromCamera(pointer, camera);
+            const step = QUEST_STEPS[questIndex];
+
+            if (step.type === 'fridgePick3d') {
+                const fridgeHits = raycaster.intersectObjects(getNodeMeshes('fridge'), true);
+                if (fridgeHits.length) {
+                    const near = findNearestFridgeMagnet(step, fridgeHits[0].point, 0.42);
+                    if (near) return onFridgeMagnetPick(near.id);
+                }
+                return;
+            }
+
+            if (step.clickMesh && step.nodeKey) {
+                const meshHits = raycaster.intersectObjects(getNodeMeshes(step.nodeKey), true);
+                if (meshHits.length) return onHotspotClick(step);
+            }
+
+            const spotMeshes = hotspots.filter((h) => h.mesh.visible).map((h) => h.mesh);
+            const hits = raycaster.intersectObjects(spotMeshes, false);
+            if (hits.length) {
+                const h = hotspots.find((x) => x.mesh === hits[0].object);
+                if (h) return onHotspotClick(h.step);
+            }
+        }
+
+        function handleSceneHover(e) {
+            if (calibrateMode) return;
+            if (!questStarted || modalOpen) {
+                hotspotLabel.style.display = 'none';
+                document.body.style.cursor = '';
+                return;
+            }
+            pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+            pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+            raycaster.setFromCamera(pointer, camera);
+            const step = QUEST_STEPS[questIndex];
+
+            let label = '';
+            let hit = false;
+
+            if (step.type === 'fridgePick3d') {
+                const fridgeHits = raycaster.intersectObjects(getNodeMeshes('fridge'), true);
+                if (fridgeHits.length) {
+                    const near = findNearestFridgeMagnet(step, fridgeHits[0].point, 0.42);
+                    if (near) {
+                        label = fridgePicked.has(near.id) ? `${near.label}（已选）` : near.label;
+                        hit = true;
+                    } else {
+                        label = '点击冰箱贴位置';
+                        hit = true;
+                    }
+                }
+            } else if (step.clickMesh && step.nodeKey) {
+                const meshHits = raycaster.intersectObjects(getNodeMeshes(step.nodeKey), true);
+                if (meshHits.length) {
+                    label = step.label || '点击';
+                    hit = true;
+                }
+            }
+
+            if (!hit) {
+                const spotMeshes = hotspots.filter((h) => h.mesh.visible).map((h) => h.mesh);
+                const hits = raycaster.intersectObjects(spotMeshes, false);
+                if (hits.length) {
+                    const h = hotspots.find((x) => x.mesh === hits[0].object);
+                    label = h?.label || h?.step.label || '点击';
+                    hit = true;
+                }
+            }
+
+            if (hit) {
+                hotspotLabel.style.display = 'block';
+                hotspotLabel.textContent = '👆 ' + label;
+                hotspotLabel.style.left = e.clientX + 'px';
+                hotspotLabel.style.top = e.clientY + 'px';
+                document.body.style.cursor = 'pointer';
+            } else {
+                hotspotLabel.style.display = 'none';
+                document.body.style.cursor = '';
+            }
+        }
+
+        function buildQuestHotspots() {
+            hotspots.forEach((h) => {
+                scene.remove(h.mesh);
+                h.mesh.geometry.dispose();
+                h.mesh.material.dispose();
+            });
+            hotspots.length = 0;
+
+            QUEST_STEPS.forEach((s, i) => {
+                if (s.type === 'fridgePick3d') return;
+                if (!s.localOffset) return;
+                createHotspot(s, i, s.localOffset, s.label);
+                (s.extraHotspots || []).forEach((ex) => createHotspot(s, i, ex.localOffset, ex.label));
+            });
+        }
+
+        function startQuest() {
+            document.getElementById('start-screen').classList.add('hide');
+            questStarted = true;
+            resolveQuestAnchors();
+            buildQuestHotspots();
+            goToStep(0);
+        }
+
+        document.getElementById('btn-start').onclick = startQuest;
+
+        renderer.domElement.addEventListener('click', handleSceneClick);
+        renderer.domElement.addEventListener('mousemove', handleSceneHover);
+
+        modalOverlay.addEventListener('click', (e) => {
+            if (e.target === modalOverlay) closeModal();
+        });
+
+        const loader = new GLTFLoader();
+        loader.setMeshoptDecoder(MeshoptDecoder);
+
+        loader.load(
+            './card.glb',
+            (gltf) => {
+                card = gltf.scene;
+                window.__card = card;
+                captureOriginalLayout(card);
+                const box = new THREE.Box3().setFromObject(card);
+                const fixedCenter = box.getCenter(new THREE.Vector3());
+                const size = box.getSize(new THREE.Vector3());
+                window.__sceneCenter = fixedCenter.clone();
+                applyItemLayout(card);
+                applySceneCenter(card, fixedCenter);
+                card.updateMatrixWorld(true);
+                applySavedFridgeAnchors();
+                applySavedGamingAnchors();
+                resolveQuestAnchors();
+
+                const maxDim = Math.max(size.x, size.y, size.z);
+                const fitDist = maxDim / (2 * Math.tan((camera.fov * Math.PI) / 360));
+                camera.position.set(0, size.y * 0.3, fitDist * 1.2);
+                controls.target.set(0, 0, 0);
+                controls.update();
+
+                scene.add(card);
+                loadingDiv.classList.add('hide');
+                preloadCandyModel();
+
+                if (calibrateMode) {
+                    initCalibrateMode();
+                } else if (!editMode) {
+                    guidePanel.style.display = 'block';
+                } else {
+                    guidePanel.style.display = 'none';
+                    document.getElementById('start-screen').classList.add('hide');
+                }
+            },
+            (xhr) => {
+                if (xhr.total) {
+                    loadingDiv.innerText = `贺卡加载中 ${Math.round((xhr.loaded / xhr.total) * 100)}%...`;
+                } else {
+                    loadingDiv.innerText = `贺卡加载中 ${(xhr.loaded / 1048576).toFixed(1)} MB...`;
+                }
+            },
+            (err) => {
+                console.error(err);
+                loadingDiv.innerText = '加载失败，请用 Live Server 打开';
+                loadingDiv.style.color = 'red';
+            }
+        );
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            resizeRewardViewer();
+        });
+
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update();
+            updateHotspots();
+            renderer.render(scene, camera);
+        }
+        animate();
+    </script>
+</body>
+</html>
